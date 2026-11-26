@@ -67,7 +67,7 @@
   <!--Game Information Section-->
   {% if game %}
   <section class="game-info">
-    <p class="round"><strong>Round {{ round_number }}</strong> &middot; Hint: {{ game.hint }}</p>
+    <p class="round"><strong>{{ "Bonus Round" if bonus_round else "Round " ~ round_number }}</strong> &middot; Hint: {{ game.hint }}</p>
 
     <!--One box per player, in playing order; the player whose turn it is is highlighted-->
     <div class="scoreboard">
@@ -79,17 +79,39 @@
       {% endfor %}
     </div>
 
+    {% if game_winner_name %}
+      <p class="winner">{{ game_winner_name }} wins the game!</p>
+    {% endif %}
+
+    {% if not bonus_round %}
     <div class="stats">
       <p><strong>Spin value:</strong> {% if current_spin %}${{ "{:,}".format(current_spin) }}{% else %}&mdash;{% endif %}</p>
     </div>
+    {% endif %}
 
-    {% if solved %}
-      <!--Round over: start the next round with a new puzzle and a new wheel-->
+    {% if solved and not bonus_round %}
       <p class="winner">{{ winner_name }} wins round {{ round_number }}!</p>
       <form method="post" class="guess-form">
-        <button type="submit" name="action" value="next_round" class="guess-button">NEXT ROUND</button>
+        <button type="submit" name="action" value="next_round" class="guess-button">{{ "START BONUS ROUND" if game_winner_name else "NEXT ROUND" }}</button>
       </form>
-    {% else %}
+    {% elif bonus_round and not solved and not bonus_results %}
+      <form method="post" class="guess-form">
+        {% for n in range(1, 4) %}
+          <label for="bonus-consonant-{{ n }}">Consonant {{ n }}</label>
+          <select id="bonus-consonant-{{ n }}" name="consonant" required>
+            <option value="">Choose</option>
+            {% for letter in bonus_consonants %}<option>{{ letter }}</option>{% endfor %}
+          </select>
+        {% endfor %}
+        <label for="bonus-vowel">Vowel</label>
+        <select id="bonus-vowel" name="vowel" required>
+          <option value="">Choose</option>
+          {% for letter in bonus_vowels %}<option>{{ letter }}</option>{% endfor %}
+        </select>
+        <button type="submit" name="action" value="bonus_guess" class="guess-button">REVEAL LETTERS</button>
+      </form>
+    {% elif not solved %}
+      {% if not bonus_round %}
       <form method="post" class="guess-form">
         <button type="submit" name="action" value="spin" class="guess-button" {% if can_guess %}disabled{% endif %}>SPIN THE WHEEL</button>
       </form>
@@ -110,6 +132,7 @@
         <button type="submit" class="guess-button">BUY</button>
       </form>
 
+      {% endif %}
       <!--Form for solving the puzzle-->
       <form method="post" class="guess-form solve-form">
         <input type="hidden" name="action" value="solve">
@@ -120,9 +143,18 @@
     {% endif %}
 
     <!--Area for displaying guessed letters-->
-    <div class="guessed-area"><strong>Guessed letters:</strong>
-      {% if guessed_letters %}<span>{{ guessed_letters | join(", ") }}</span>{% else %}<span>None yet</span>{% endif %}
+    <div class="guessed-area"><strong>{{ "Bonus letters" if bonus_round else "Guessed letters" }}:</strong>
+      {% if bonus_round %}<span>R, S, T, L, N, E</span>
+      {% elif guessed_letters %}<span>{{ guessed_letters | join(", ") }}</span>
+      {% else %}<span>None yet</span>{% endif %}
     </div>
+    {% if bonus_results %}
+      <div class="guessed-area"><strong>Your picks:</strong>
+        {% for letter, count in bonus_results %}
+          <span>{{ letter }} ({{ count if count else "absent" }})</span>{{ ", " if not loop.last else "" }}
+        {% endfor %}
+      </div>
+    {% endif %}
   </section>
   {% endif %}
 </main>

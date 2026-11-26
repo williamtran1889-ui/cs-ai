@@ -40,4 +40,7 @@ Sessions are signed with a random key made each time the app starts, so a restar
 - Buying a vowel costs $250. A vowel that is not in the phrase passes the turn.
 - A wrong solution passes the turn. Solving the puzzle, or revealing its last letter, wins the round.
 - NEXT ROUND gives a new puzzle and a new wheel (top dollar: $2,500, then $3,500, then $5,000 from round 3). The starting player rotates each round, and money carries over.
+- After round 4, the player with the most money wins. Ties go to the tied player who comes first in the game's randomized playing order.
+- START BONUS ROUND gives the winner a puzzle with every R, S, T, L, N, and E already revealed. The winner picks three different consonants and one vowel from the remaining letters. The board reveals every match and shows which picks were absent. The winner then gets one attempt to solve the puzzle before the full answer appears.
+- The bonus round draws one of 24 equally likely season-one prizes ranging from $1,000 to $100,000. A correct solution reveals the prize and adds it to the finalist's total.
 - Previously guessed letters are displayed and cannot be guessed twice.

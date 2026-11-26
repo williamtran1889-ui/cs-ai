@@ -46,5 +46,5 @@ The web tests need Flask and are skipped when it is not installed.
 
 - The toss-up only runs in the terminal; the web game does not offer it yet.
 - Spin animation (story #6): spin results already carry `start_angle` / `end_angle` for it.
-- Scoring beyond a running total: money carries over between rounds, with no round banking or end of game.
+- Round banking: money carries over between rounds and determines who advances to the bonus round.
 - The web game keeps its state in the browser session, so it is one game per browser.

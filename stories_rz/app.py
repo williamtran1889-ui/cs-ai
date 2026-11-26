@@ -1,7 +1,9 @@
 import os
+import random
 import secrets
 import sys
 from pathlib import Path
+from string import ascii_uppercase
 
 from flask import Flask, redirect, render_template, request, session, url_for
 
@@ -24,12 +26,22 @@ from wheel_of_fortune import (  # noqa: E402
     next_turn,
     play_order,
 )
+from wheel_of_fortune.puzzles import load_puzzles  # noqa: E402
 
 app = Flask(__name__)
 # Set WOF_SECRET_KEY to keep sessions valid across restarts; otherwise each run gets a fresh key.
 app.secret_key = os.environ.get("WOF_SECRET_KEY") or secrets.token_hex(32)
 
 VOWEL_COST = 250
+REGULAR_ROUNDS = 4
+BONUS_LETTERS = "RSTLNE"
+BONUS_CONSONANTS = [letter for letter in ascii_uppercase if letter not in "AEIOU" + BONUS_LETTERS]
+BONUS_VOWELS = "AIOU"
+BONUS_PRIZES = (
+    1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000,
+    12000, 15000, 18000, 20000, 25000, 30000, 35000, 40000,
+    45000, 50000, 60000, 70000, 85000, 100000,
+)
 
 
 def current_player():
@@ -67,7 +79,25 @@ def add_money(amount):
 
 
 def round_active():
-    return bool(session.get("game")) and session.get("winner") is None
+    return bool(session.get("game")) and session.get("winner") is None and not session.get("bonus_round")
+
+
+def game_winner():
+    scores = session["money"]
+    return max(range(len(scores)), key=scores.__getitem__)
+
+
+def start_bonus_round():
+    previous_answer = session["game"]["answer"]
+    session["game"] = random.choice([
+        puzzle for puzzle in load_puzzles()
+        if puzzle["answer"] != previous_answer and set(puzzle["answer"]) - set(BONUS_LETTERS + " ")
+    ])
+    session["turn"] = game_winner()
+    session["bonus_round"] = True
+    session["bonus_prize"] = random.choice(BONUS_PRIZES)
+    session["guessed_letters"] = list(BONUS_LETTERS)
+    session["message"] = f"{current_player()}, choose three consonants and one vowel."
 
 
 def win_round():
@@ -95,6 +125,10 @@ def index():
 
             session["players"] = play_order(names)
             session["money"] = [0] * len(names)
+            session.pop("bonus_round", None)
+            session.pop("bonus_solved", None)
+            session.pop("bonus_guesses", None)
+            session.pop("bonus_prize", None)
             start_round(1)
             session["message"] = f"Puzzle selected. {current_player()}, spin the wheel to begin!"
             return redirect(url_for("index"))
@@ -198,15 +232,60 @@ def index():
 
             return redirect(url_for("index"))
 
-        if action == "next_round" and session.get("game") and session.get("winner") is not None:
-            start_round(session["round_number"] + 1)
-            session["message"] = f"Round {session['round_number']}. {current_player()}, spin the wheel to begin!"
+        bonus_active = session.get("bonus_round") and "bonus_solved" not in session
+        if action == "bonus_guess" and bonus_active and "bonus_guesses" not in session:
+            consonants = [letter.strip().upper() for letter in request.form.getlist("consonant")]
+            vowel = request.form.get("vowel", "").strip().upper()
+            if (
+                len(consonants) != 3
+                or len(set(consonants)) != 3
+                or any(letter not in BONUS_CONSONANTS for letter in consonants)
+                or len(vowel) != 1
+                or vowel not in BONUS_VOWELS
+            ):
+                session["message"] = "Choose three different consonants and one vowel from the available letters."
+            else:
+                session["bonus_guesses"] = consonants + [vowel]
+                session["message"] = f"{current_player()}, solve the bonus puzzle!"
+            return redirect(url_for("index"))
+
+        if action == "solve" and bonus_active and "bonus_guesses" in session:
+            solution = " ".join(request.form.get("solution", "").upper().split())
+            if not solution:
+                session["message"] = "Type your solution first."
+            else:
+                session["bonus_solved"] = solution == session["game"]["answer"]
+                if session["bonus_solved"]:
+                    if "bonus_prize" not in session:
+                        session["bonus_prize"] = random.choice(BONUS_PRIZES)
+                    prize = session["bonus_prize"]
+                    add_money(prize)
+                    session["message"] = f"{current_player()} solved the bonus puzzle and won ${prize:,}!"
+                else:
+                    session["message"] = f"The bonus puzzle answer was {session['game']['answer']}."
+            return redirect(url_for("index"))
+
+        if (
+            action == "next_round"
+            and session.get("game")
+            and session.get("winner") is not None
+            and not session.get("bonus_round")
+        ):
+            if session["round_number"] >= REGULAR_ROUNDS:
+                start_bonus_round()
+            else:
+                start_round(session["round_number"] + 1)
+                session["message"] = f"Round {session['round_number']}. {current_player()}, spin the wheel to begin!"
             return redirect(url_for("index"))
 
     game = session.get("game")
     board_letters = arrange_words(game["answer"], BOARD_ROWS) if game else []
     players = session.get("players", [])
     winner = session.get("winner")
+    bonus_round = session.get("bonus_round", False)
+    bonus_guesses = session.get("bonus_guesses", [])
+    round_number = session.get("round_number", 1)
+    game_winner_name = players[game_winner()] if winner is not None and round_number >= REGULAR_ROUNDS else None
     scoreboard = [
         {"name": name, "money": money, "current": game is not None and i == session.get("turn")}
         for i, (name, money) in enumerate(zip(players, session.get("money", [])))
@@ -217,16 +296,21 @@ def index():
         game=game,
         board_rows=BOARD_ROWS,
         board_letters=board_letters,
-        guessed_letters=session.get("guessed_letters", []),
+        guessed_letters=session.get("guessed_letters", []) + bonus_guesses,
         scoreboard=scoreboard,
         player_names=players,
         min_players=MIN_PLAYERS,
         max_players=MAX_PLAYERS,
-        round_number=session.get("round_number", 1),
+        round_number=round_number,
+        bonus_round=bonus_round,
+        bonus_consonants=BONUS_CONSONANTS,
+        bonus_vowels=BONUS_VOWELS,
+        bonus_results=[(letter, game["answer"].count(letter)) for letter in bonus_guesses],
+        game_winner_name=game_winner_name,
         current_spin=session.get("current_spin"),
         can_guess=session.get("can_guess", False),
         message=session.get("message", ""),
-        solved=winner is not None,
+        solved="bonus_solved" in session if bonus_round else winner is not None,
         winner_name=players[winner] if winner is not None else None,
         vowel_cost=VOWEL_COST,
     )

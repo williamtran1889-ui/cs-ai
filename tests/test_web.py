@@ -10,6 +10,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HAS_FLASK = importlib.util.find_spec("flask") is not None
 STORIES_RZ = Path(__file__).resolve().parent.parent / "stories_rz"
@@ -274,6 +275,79 @@ class WebGameTest(unittest.TestCase):
         self.rig()
         self.post(action="next_round")
         self.assertEqual(self.state()["round_number"], 1)
+
+    def test_bonus_round_reveals_all_bonus_letters_for_the_game_winner(self):
+        self.rig(round_number=3)
+        body = self.text(self.post(action="solve", solution=ANSWER))
+        self.assertIn("NEXT ROUND", body)
+        self.assertNotIn("START BONUS ROUND", body)
+        self.post(action="next_round")
+        self.assertEqual(self.state()["round_number"], 4)
+
+        self.set_state(
+            game={"category": "TEST", "answer": ANSWER, "hint": "a hint"},
+            money=[100, 500, 500],
+            turn=0,
+        )
+        body = self.text(self.post(action="solve", solution=ANSWER))
+        self.assertIn(f"{self.player(0)} wins round 4!", body)
+        self.assertIn(f"{self.player(1)} wins the game!", body)
+
+        answer = "LITTLE GREEN GRASS"
+        puzzle = {"answer": answer, "category": "TEST", "hint": "a hint"}
+        with patch.object(self.web, "load_puzzles", return_value=[puzzle]):
+            body = self.text(self.post(action="next_round"))
+
+        self.assertIn("Bonus Round", body)
+        self.assertEqual(revealed_letters(body), [letter for letter in answer if letter in "RSTLNE"])
+        self.assertNotIn("SPIN THE WHEEL", body)
+        self.assertEqual(self.state()["turn"], 1)
+        prize = self.state()["bonus_prize"]
+        self.assertIn(prize, self.web.BONUS_PRIZES)
+        self.assertEqual(len(set(self.web.BONUS_PRIZES)), 24)
+        self.assertEqual((min(self.web.BONUS_PRIZES), max(self.web.BONUS_PRIZES)), (1000, 100000))
+
+        for action in ("spin", "next_round"):
+            self.post(action=action)
+        self.assertEqual(self.state()["game"], puzzle)
+        self.assertEqual(self.state()["money"], [100, 500, 500])
+
+        self.post(action="solve", solution=answer)
+        self.assertNotIn("bonus_solved", self.state())
+        for consonants, vowel in ((["G", "G", "P"], "I"), (["G", "R", "P"], "I"), (["G", "H", "P"], "E")):
+            body = self.text(self.post(action="bonus_guess", consonant=consonants, vowel=vowel))
+            self.assertIn("Choose three different consonants", body)
+            self.assertNotIn("bonus_guesses", self.state())
+
+        body = self.text(self.post(action="bonus_guess", consonant=["g", "h", "p"], vowel="i"))
+        self.assertIn("G (2)", body)
+        self.assertIn("H (absent)", body)
+        self.assertIn("P (absent)", body)
+        self.assertIn("I (1)", body)
+        self.assertEqual(revealed_letters(body), [letter for letter in answer if letter in "RSTLNEGHPI"])
+        self.post(action="bonus_guess", consonant=["B", "C", "D"], vowel="A")
+        self.assertEqual(self.state()["bonus_guesses"], ["G", "H", "P", "I"])
+        self.assertEqual(self.state()["bonus_prize"], prize)
+
+        body = self.text(self.post(action="solve", solution=answer.lower()))
+        self.assertIn(f"{self.player(1)} solved the bonus puzzle and won ${prize:,}!", body)
+        self.assertEqual(revealed_letters(body), list(answer.replace(" ", "")))
+        self.assertTrue(self.state()["bonus_solved"])
+        self.post(action="solve", solution=answer)
+        self.assertEqual(self.state()["money"], [100, 500 + prize, 500])
+
+    def test_wrong_bonus_solution_leaves_scores_unchanged(self):
+        """The bonus round is a one-shot deal: if the player fails to solve it, they get nothing."""
+        self.rig(
+            round_number=4, winner=0, bonus_round=True,
+            bonus_guesses=["B", "C", "D", "A"], bonus_prize=100000,
+            money=(500, 0, 0),
+        )
+        body = self.text(self.post(action="solve", solution="wrong"))
+        self.assertIn(f"The bonus puzzle answer was {ANSWER}.", body)
+        self.assertFalse(self.state()["bonus_solved"])
+        self.post(action="solve", solution=ANSWER)
+        self.assertEqual(self.state()["money"], [500, 0, 0])
 
     def test_restarting_with_new_players_resets_the_game(self):
         self.rig(money=(700, 0, 0))

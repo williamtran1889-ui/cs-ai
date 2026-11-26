@@ -145,6 +145,12 @@ h1{ text-align: center; }
 }
 .guess-form label { font-weight: 700; }
 
+.guess-form select {
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+}
+
 .guess-form input { 
   width: 54px; 
   height: 44px; 
