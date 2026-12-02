@@ -61,8 +61,26 @@
     {% if game %}<h1>{{ game.category }}</h1>{% endif %}
   </section>
 
+  <!--The wheel (story #6): drawn from this round's wedges, turned to where it last stopped-->
+  {% if wheel %}
+  <figure class="wheel-area">
+    <div class="wheel-pointer" aria-hidden="true"></div>
+    <div class="wheel{% if last_spin %} spinning{% endif %}"
+         style="--to: {{ (last_spin.start + last_spin.rotation) if last_spin else wheel_angle }}deg; --from: {{ last_spin.start if last_spin else wheel_angle }}deg">
+      <svg viewBox="-103 -103 206 206" role="img" aria-label="Prize wheel">
+        <circle r="102" fill="gold"/>
+        {% for wedge in wheel %}
+          <path class="wedge" d="{{ wedge.path }}" fill="{{ wedge.fill }}" stroke="#fff" stroke-width="0.6"/>
+          <text transform="rotate({{ wedge.text_angle }})" x="95" y="2.6" text-anchor="end" fill="{{ wedge.ink }}">{{ wedge.label }}</text>
+        {% endfor %}
+        <circle r="14" fill="gold" stroke="#fff" stroke-width="2"/>
+      </svg>
+    </div>
+  </figure>
+  {% endif %}
+
   <!--Message area for game feedback-->
-  <p class="message" aria-live="polite">{{ message }}</p>
+  <p class="message{% if last_spin %} after-spin{% endif %}" aria-live="polite">{{ message }}</p>
 
   <!--Game Information Section-->
   {% if game %}
@@ -75,6 +93,8 @@
         <div class="player{% if player.current and not solved %} current{% endif %}">
           <span class="player-name">{{ player.name }}</span>
           <span class="player-money">${{ "{:,}".format(player.money) }}</span>
+          <!--Banked money is safe from BANKRUPT (story #12)-->
+          <span class="player-banked">Banked ${{ "{:,}".format(player.banked) }}</span>
         </div>
       {% endfor %}
     </div>
@@ -84,7 +104,7 @@
     {% endif %}
 
     {% if not bonus_round %}
-    <div class="stats">
+    <div class="stats{% if last_spin %} after-spin{% endif %}">
       <p><strong>Spin value:</strong> {% if current_spin %}${{ "{:,}".format(current_spin) }}{% else %}&mdash;{% endif %}</p>
     </div>
     {% endif %}
@@ -158,5 +178,9 @@
   </section>
   {% endif %}
 </main>
+{% if last_spin %}
+<!--Bring the spinning wheel into view-->
+<script>document.querySelector(".wheel-area").scrollIntoView({ block: "start" });</script>
+{% endif %}
 </body>
 </html>

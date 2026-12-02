@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from wheel_of_fortune.clue import BonusClue
+
 HAS_FLASK = importlib.util.find_spec("flask") is not None
 STORIES_RZ = Path(__file__).resolve().parent.parent / "stories_rz"
 
@@ -112,6 +114,28 @@ class WebGameTest(unittest.TestCase):
         self.set_state(game={"category": "SPORTS", "answer": "TEAMWORK MAKES THE DREAM WORK", "hint": "x" * 60})
         self.client.get("/")
         self.assertLess(len(self.client.get_cookie("session").value), 4000)
+
+    # -- visual wheel (story #6) ------------------------------------------
+    def test_the_wheel_is_drawn_with_all_its_wedges(self):
+        body = self.text(self.start())
+        self.assertEqual(body.count('class="wedge"'), 24)
+        self.assertIn("BANKRUPT", body)
+
+    def test_a_spin_is_animated_once(self):
+        self.rig()
+        self.assertIn("wheel spinning", self.text(self.post(action="spin")))
+        self.assertNotIn("wheel spinning", self.text(self.client.get("/")))
+
+    def test_the_drawn_wheel_stops_on_the_wedge_the_game_used(self):
+        from wheel_of_fortune import create_wheel
+
+        wheel = create_wheel(1)
+        shapes = self.web.wheel_graphic(wheel)
+        for _ in range(50):
+            result = wheel.spin()
+            # Turning the picture clockwise by the angle brings this wedge's label to the top (-90).
+            shown_at = (shapes[result.index]["text_angle"] + wheel.angle) % 360
+            self.assertLessEqual(abs(shown_at - 270), wheel.degrees_per_wedge / 2 + 1e-9)
 
     # -- spinning (stories #3 and #5) -------------------------------------
     def test_every_spin_uses_the_wheel_built_for_the_round(self):
@@ -269,7 +293,8 @@ class WebGameTest(unittest.TestCase):
         self.assertEqual(state["guessed_letters"], [])
         self.assertIsNone(state["winner"])
         self.assertEqual(state["turn"], 1)  # the starting player rotates
-        self.assertEqual(state["money"], [700, 0, 0])
+        self.assertEqual(state["money"], [0, 0, 0])  # round money starts over...
+        self.assertEqual(state["banked"], [700, 0, 0])  # ...and the solver's $700 is banked (story #12)
 
     def test_next_round_is_only_available_after_the_round_is_won(self):
         self.rig()
@@ -286,16 +311,18 @@ class WebGameTest(unittest.TestCase):
 
         self.set_state(
             game={"category": "TEST", "answer": ANSWER, "hint": "a hint"},
-            money=[100, 500, 500],
+            money=[100, 0, 0],
+            banked=[0, 500, 500],
             turn=0,
         )
         body = self.text(self.post(action="solve", solution=ANSWER))
         self.assertIn(f"{self.player(0)} wins round 4!", body)
-        self.assertIn(f"{self.player(1)} wins the game!", body)
+        self.assertEqual(self.state()["banked"], [100, 500, 500])
+        self.assertIn(f"{self.player(1)} wins the game!", body)  # most banked money; the tie goes to the earlier player
 
         answer = "LITTLE GREEN GRASS"
         puzzle = {"answer": answer, "category": "TEST", "hint": "a hint"}
-        with patch.object(self.web, "load_puzzles", return_value=[puzzle]):
+        with patch.object(self.web, "load_clues", return_value=[BonusClue("TEST", answer, "a hint")]):
             body = self.text(self.post(action="next_round"))
 
         self.assertIn("Bonus Round", body)
@@ -310,7 +337,7 @@ class WebGameTest(unittest.TestCase):
         for action in ("spin", "next_round"):
             self.post(action=action)
         self.assertEqual(self.state()["game"], puzzle)
-        self.assertEqual(self.state()["money"], [100, 500, 500])
+        self.assertEqual(self.state()["banked"], [100, 500, 500])
 
         self.post(action="solve", solution=answer)
         self.assertNotIn("bonus_solved", self.state())
@@ -334,7 +361,7 @@ class WebGameTest(unittest.TestCase):
         self.assertEqual(revealed_letters(body), list(answer.replace(" ", "")))
         self.assertTrue(self.state()["bonus_solved"])
         self.post(action="solve", solution=answer)
-        self.assertEqual(self.state()["money"], [100, 500 + prize, 500])
+        self.assertEqual(self.state()["banked"], [100, 500 + prize, 500])  # the prize goes straight into the bank
 
     def test_wrong_bonus_solution_leaves_scores_unchanged(self):
         """The bonus round is a one-shot deal: if the player fails to solve it, they get nothing."""
@@ -348,6 +375,60 @@ class WebGameTest(unittest.TestCase):
         self.assertFalse(self.state()["bonus_solved"])
         self.post(action="solve", solution=ANSWER)
         self.assertEqual(self.state()["money"], [500, 0, 0])
+        self.assertEqual(self.state()["banked"], [0, 0, 0])
+
+    # -- banking (story #12, wheel_of_fortune/banking.py) -------------------
+    def test_solving_banks_the_round_money_and_clears_everyone_elses(self):
+        self.rig(money=(700, 400, 0), banked=[0, 300, 0])
+        body = self.text(self.post(action="solve", solution=ANSWER))
+        state = self.state()
+        self.assertEqual(state["banked"], [700, 300, 0])
+        self.assertEqual(state["money"], [0, 0, 0])
+        self.assertIn(f"{self.player(0)} solved the puzzle and banks $700!", body)
+        self.assertIn("Banked $700", body)
+
+    def test_revealing_the_last_letter_banks_the_round_money(self):
+        self.rig(guessed_letters=list("HOLW"), current_spin=500, can_guess=True, money=(200, 0, 0))
+        body = self.text(self.post(action="guess", letter="G"))
+        self.assertEqual(self.state()["banked"], [700, 0, 0])
+        self.assertIn(f"{self.player(0)} banks $700.", body)
+
+    def test_bankrupt_keeps_banked_money(self):
+        self.rig(wedge=("bankrupt", 0), money=(900, 0, 0), banked=[1200, 0, 0])
+        self.post(action="spin")
+        state = self.state()
+        self.assertEqual(state["money"], [0, 0, 0])
+        self.assertEqual(state["banked"], [1200, 0, 0])
+
+    def test_every_round_puzzle_is_remembered(self):
+        self.start()
+        first = self.state()["game"]["answer"]
+        self.assertEqual(self.state()["used_answers"], [first])
+        self.post(action="solve", solution=first)
+        self.post(action="next_round")
+        self.assertEqual(self.state()["used_answers"], [first, self.state()["game"]["answer"]])
+
+    def test_regular_rounds_never_repeat_a_puzzle(self):
+        puzzles = [{"category": "TEST", "answer": answer, "hint": "a hint"} for answer in ("ONE", "TWO", "THREE")]
+        with patch.object(self.web, "load_puzzles", return_value=puzzles):
+            self.start()
+            for _ in range(2):
+                self.post(action="solve", solution=self.state()["game"]["answer"])
+                self.post(action="next_round")
+        self.assertCountEqual(self.state()["used_answers"], ["ONE", "TWO", "THREE"])
+
+    def test_bonus_puzzle_is_never_one_already_played(self):
+        """clue.py picks the bonus puzzle, skipping played ones and ones RSTLNE would give away."""
+        self.rig(round_number=4, winner=0, used_answers=["FIELD HOCKEY"])
+        clues = [
+            BonusClue("SPORTS", "FIELD HOCKEY", "played in round 1"),
+            BonusClue("TEST", ANSWER, "played in round 4"),
+            BonusClue("TEST", "STREET", "every letter is already given"),
+            BonusClue("SPORTS", "GOLD MEDAL", "the only one left"),
+        ]
+        with patch.object(self.web, "load_clues", return_value=clues):
+            self.post(action="next_round")
+        self.assertEqual(self.state()["game"]["answer"], "GOLD MEDAL")
 
     def test_restarting_with_new_players_resets_the_game(self):
         self.rig(money=(700, 0, 0))
@@ -355,6 +436,7 @@ class WebGameTest(unittest.TestCase):
         state = self.state()
         self.assertCountEqual(state["players"], ["Ann", "Bob"])
         self.assertEqual(state["money"], [0, 0])
+        self.assertEqual(state["banked"], [0, 0])
         self.assertEqual(state["round_number"], 1)
 
     def test_reset_clears_the_game(self):

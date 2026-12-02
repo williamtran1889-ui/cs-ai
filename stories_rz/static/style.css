@@ -196,6 +196,8 @@ h1{ text-align: center; }
 
 .player-name { font-weight: 700; }
 
+.player-banked { font-size: 0.8rem; color: #9fd8b5; margin-top: 2px; }
+
 .round { margin: 0 0 4px; }
 
 .winner { 
@@ -218,3 +220,20 @@ h1{ text-align: center; }
   .board-row { gap: 2px; }
   .tile { border-width: 1px; height: 30px; font-size: clamp(11px, 2.7vw, 17px); }
 }
+
+/* The prize wheel, with a fixed pointer at the top */
+.wheel-area { position: relative; width: min(92vw, 420px); margin: 22px auto 0; padding-top: 14px; }
+.wheel { aspect-ratio: 1; transform: rotate(var(--to)); }
+.wheel svg { display: block; width: 100%; height: 100%; }
+.wheel text { font-size: 7px; font-weight: 900; }
+.wheel.spinning { animation: wheel-spin 3.5s cubic-bezier(0.15, 0.6, 0.2, 1) both; }
+.wheel-pointer {
+  position: absolute; top: 0; left: 50%; z-index: 1; transform: translateX(-50%);
+  border-left: 13px solid transparent; border-right: 13px solid transparent; border-top: 32px solid #fff;
+  filter: drop-shadow(0 2px 2px #000);
+}
+/* Don't give the result away before the wheel stops */
+.after-spin { animation: reveal 0.3s 3.5s both; }
+@keyframes wheel-spin { from { transform: rotate(var(--from)); } to { transform: rotate(var(--to)); } }
+@keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wheel.spinning, .after-spin { animation: none; } }
