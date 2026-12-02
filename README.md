@@ -1,5 +1,7 @@
 # Wheel of Fortune Project
 
+[![Tests](https://github.com/williamtran1889-ui/cs-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/williamtran1889-ui/cs-ai/actions/workflows/tests.yml)
+
 A Wheel of Fortune game built by the Athletes group. Sprint 1 pieces from three people now share one package and one set of puzzle data.
 
 ## How it fits together
@@ -41,6 +43,8 @@ python -m unittest discover -v          # from the repo root
 ```
 
 The web tests need Flask and are skipped when it is not installed.
+
+GitHub Actions also runs every test on Python 3.10 and 3.12 for each push and pull request ([.github/workflows/tests.yml](.github/workflows/tests.yml)). The badge at the top shows whether the latest run on `main` passed.
 
 ## Not built yet
 
